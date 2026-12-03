@@ -4,29 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>프리필과 디코드: 질문은 한꺼번에 읽고, 답은 한 토큰씩 쓴다</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@700;900&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&amp;family=IBM+Plex+Mono:wght@500;700&amp;display=swap">
 <style>
   :root {
     color-scheme: light;
-    --ink: #141414;
-    --blue: #C2361F;
-    --lime: #D9CBB2;
-    --surface: #F7F5F0;
-    --line: #D6D3CC;
-    --muted: #5C5C5C;
+    --ink: #16182B;
+    --accent: #4B4FD6; --accent-text: #3F43C8;
+    --memory: #9FD9C5; --memory-wash: #DDF1EA; --memory-text: #1D5E50;
+    --surface: #EEEFF7;
+    --line: #E3E4EE;
+    --muted: #585D76;
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
     background: #fff;
     color: var(--ink);
-    font: 1rem/1.55 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    font: 1rem/1.55 'IBM Plex Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
     word-break: keep-all;
   }
   main { max-width: 48rem; margin: auto; padding: clamp(1rem, 4vw, 1.75rem); }
   h1, h2, p, dl, dd { margin: 0; }
-  h1, h2 { font-family: 'Noto Serif KR', Georgia, serif; }
-  h1 { font-weight: 900; font-size: clamp(1.55rem, 4.5vw, 2.25rem); line-height: 1.22; letter-spacing: -.04em; }
+  h1 { font-weight: 700; font-size: clamp(1.55rem, 4.5vw, 2.25rem); line-height: 1.22; letter-spacing: -.04em; }
   header p { margin: .55rem 0 1rem; color: var(--muted); }
   h2 { font-weight: 700; font-size: .95rem; }
   .token-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .35rem; }
@@ -36,7 +35,7 @@
     min-height: 2.25rem;
     padding: .15rem;
     border: 1px solid var(--line);
-    border-radius: 2px;
+    border-radius: 10px;
     background: var(--surface);
     font-size: .85rem;
     font-weight: 700;
@@ -44,10 +43,10 @@
   }
   .question { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
   .note { color: var(--muted); font-size: .75rem; }
-  #answer .token { border-color: var(--blue); background: #fff; color: var(--blue); }
+  #answer .token { border-color: var(--accent); background: #fff; color: var(--accent-text); }
   #answer .token:empty { border: 1px dashed var(--muted); background: var(--surface); }
-  .token.input, #answer .token.input { background: var(--blue); border-color: var(--blue); color: #fff; }
-  .moving .token.input { outline: 1px solid var(--blue); }
+  .token.input, #answer .token.input { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .moving .token.input { outline: 1px solid var(--accent); }
   .hardware {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr);
@@ -55,9 +54,9 @@
     gap: .55rem;
     margin: .65rem 0;
   }
-  .chip, .memory { border: 1px solid var(--line); border-radius: 2px; padding: .65rem .85rem; }
+  .chip, .memory { border: 1px solid var(--line); border-radius: 12px; padding: .65rem .85rem; }
   .chip { background: var(--surface); }
-  .memory .bar-label { color: var(--ink); }
+  .memory { background: var(--memory-wash); color: var(--memory-text); }
   .layers { display: grid; gap: .25rem; margin: .35rem 0; }
   .layer {
     display: flex;
@@ -66,46 +65,46 @@
     gap: .25rem;
     height: .75rem;
     border: 1px solid var(--line);
-    border-radius: 2px;
+    border-radius: 10px;
     background: #fff;
   }
-  .layer.active { background: var(--blue); border-color: var(--blue); }
+  .layer.active { background: var(--ink); border-color: var(--ink); }
   .layer i { width: .34rem; height: .34rem; border-radius: 2px; background: #fff; }
   .transfer { display: grid; justify-items: center; color: var(--muted); font-size: .75rem; font-weight: 700; }
   .arrow { color: var(--ink); font-size: 1.35rem; line-height: 1; }
   .arrow-narrow { display: none; }
-  .moving .arrow { color: var(--blue); }
+  .moving .arrow { color: var(--accent-text); }
   .weights {
     width: min(100%, 8rem);
     height: 2.2rem;
     margin: .35rem 0 .55rem;
     background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 12.5%),
-                repeating-linear-gradient(#fff 0 2px, var(--lime) 2px 25%);
+                repeating-linear-gradient(#fff 0 2px, var(--memory) 2px 25%);
   }
   .bar-label { display: flex; justify-content: space-between; gap: .4rem; }
-  progress { display: block; width: 100%; height: .55rem; margin-top: .25rem; border: 0; border-radius: 2px; overflow: hidden; appearance: none; }
+  progress { display: block; width: 100%; height: .55rem; margin-top: .25rem; border: 0; border-radius: 10px; overflow: hidden; appearance: none; }
   progress::-webkit-progress-bar { background: var(--surface); }
-  progress::-webkit-progress-value { background: var(--lime); }
-  progress::-moz-progress-bar { background: var(--lime); }
+  progress::-webkit-progress-value { background: var(--memory); }
+  progress::-moz-progress-bar { background: var(--memory); }
   .slider-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 1.25rem; align-items: center; gap: .75rem; margin: .85rem 0 .35rem; }
-  .slider-row label { font-weight: 650; }
-  .slider-row span { text-align: right; font-variant-numeric: tabular-nums; }
+  .slider-row label { font-weight: 700; }
+  .slider-row span { text-align: right; font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
   input, button { font: inherit; color: inherit; }
-  input[type=range] { width: 100%; margin: 0; accent-color: var(--blue); }
+  input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
   .buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
-  button { background: #fff; border: 1px solid var(--line); border-radius: 2px; padding: .3rem .5rem; cursor: pointer; }
+  button { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: .3rem .5rem; cursor: pointer; }
   #play { min-width: 6rem; }
-  button:hover { border-color: var(--blue); background: var(--surface); }
-  :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
-  .explanation { display: grid; margin: .75rem 0; padding: .65rem .75rem; border-radius: 2px; background: var(--surface); font-size: .9rem; }
+  button:hover { color: var(--accent-text); border-color: var(--accent); background: var(--surface); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .explanation { display: grid; margin: .75rem 0; padding: .65rem .75rem; border-radius: 10px; background: var(--surface); font-size: .9rem; }
   .explanation p { grid-area: 1 / 1; }
   .explanation .measure { visibility: hidden; }
   dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
-  dl div { display: flex; flex-direction: column; justify-content: space-between; gap: .25rem; padding: .55rem; border: 1px solid var(--line); border-radius: 2px; }
+  dl div { display: flex; flex-direction: column; justify-content: space-between; gap: .25rem; padding: .55rem; border: 1px solid var(--line); border-radius: 10px; }
   dt { font-size: .78rem; color: var(--muted); }
-  dd { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-  dl .decode { border-color: var(--blue); }
-  .decode dd { color: var(--blue); }
+  dd { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  dl .decode { border-color: var(--accent); }
+  .decode dd { color: var(--accent-text); }
   .closing { margin: .85rem 0; font-size: .9rem; }
   footer { display: flex; justify-content: space-between; gap: .25rem .8rem; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: .55rem; }
   footer span:last-child { margin-left: auto; }

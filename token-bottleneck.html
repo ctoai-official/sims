@@ -3,54 +3,55 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>토큰 하나를 만드는 데 무엇이 발목을 잡나 — 연산 vs 메모리</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@700;900&amp;family=Noto+Sans+KR:wght@400;500;700&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&amp;family=IBM+Plex+Mono:wght@500;700&amp;display=swap">
 <style>
   :root {
     color-scheme: light;
-    --bg: #FFFFFF; --panel: #F7F5F0; --ink: #141414; --muted: #5C5C5C;
-    --line: #D6D3CC; --mem: #8A6A2F; --comp: #C2361F; --wash: #F6E3DF;
+    --bg: #FFFFFF; --panel: #EEEFF7; --ink: #16182B; --muted: #585D76;
+    --line: #E3E4EE; --mem: #1D5E50; --mem-fill: #9FD9C5; --mem-wash: #DDF1EA;
+    --comp: #16182B; --accent: #4B4FD6; --accent-text: #3F43C8;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.6 'Noto Sans KR', system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.6 'IBM Plex Sans KR', system-ui, sans-serif; }
   main { max-width: 72rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
   h1, h2, p { margin: 0; }
-  h1, h2 { font-family: 'Noto Serif KR', Georgia, serif; }
-  h1 { font-weight: 900; max-width: 24ch; font-size: clamp(1.8rem, 5vw, 3.2rem); line-height: 1.18; letter-spacing: -.055em; }
+  h1 { font-weight: 700; max-width: 24ch; font-size: clamp(1.8rem, 5vw, 3.2rem); line-height: 1.18; letter-spacing: -.055em; }
   h2 { font-weight: 700; font-size: 1.15rem; }
   header p, .guide, .note, figcaption, details { color: var(--muted); }
   header p { max-width: 69ch; margin-block: .9rem 1.4rem; }
   .layout { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: clamp(.9rem, 3vw, 1.5rem); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: clamp(.9rem, 3vw, 1.5rem); }
   .guide { margin: .5rem 0 1rem; font-size: .9rem; }
   .input-row { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; align-items: center; gap: .25rem .75rem; margin: .85rem 0; }
-  .input-row label { grid-column: 1 / -1; font-weight: 650; }
+  .input-row label { grid-column: 1 / -1; font-weight: 700; }
   input, button { font: inherit; color: inherit; }
-  input[type=range] { width: 100%; margin: 0; accent-color: var(--mem); }
-  input[type=number], button { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; padding: .3rem .5rem; }
+  input[type=range] { width: 100%; margin: 0; accent-color: var(--accent); }
+  input[type=number], button { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .3rem .5rem; }
   input[type=number] { width: 100%; }
   button, summary { cursor: pointer; }
-  :focus-visible { outline: 2px solid var(--mem); outline-offset: 3px; }
-  button:hover, button[aria-pressed=true] { border-color: var(--mem); background: var(--wash); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  button:hover, button[aria-pressed=true] { border-color: var(--accent); background: var(--panel); color: var(--accent-text); }
   fieldset { border: 0; padding: 0; margin: 0 0 .9rem; min-width: 0; }
-  legend { padding: 0; font-weight: 650; }
+  legend { padding: 0; font-weight: 700; }
   .buttons { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
   .presets { border-top: 1px solid var(--line); padding-top: .85rem; }
   .presets button { font-size: .82rem; text-align: left; }
-  .result { background: var(--wash); border-radius: 2px; padding: .75rem 1rem; }
-  #bottleneck { display: block; font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 800; line-height: 1.25; }
+  .result { background: var(--mem-wash); border-radius: 12px; padding: .75rem 1rem; }
+  #bottleneck { display: block; font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 700; line-height: 1.25; }
   .note { font-size: .85rem; }
-  .bar-row { margin-top: .65rem; }
+  .bar-row { margin-top: .65rem; color: var(--mem); }
   .bar-label { display: flex; justify-content: space-between; gap: .5rem; }
-  .track { height: .55rem; border-radius: 2px; background: var(--bg); overflow: hidden; }
-  .fill { display: block; height: 100%; background: var(--mem); }
+  .track { height: .55rem; border-radius: 10px; background: var(--bg); overflow: hidden; }
+  .fill { display: block; height: 100%; background: var(--mem-fill); }
+  .bar-row.compute { color: var(--comp); }
   .compute .fill { background: var(--comp); }
   dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin: 1rem 0; }
   dl div { border-top: 1px solid var(--line); padding-top: .4rem; }
   dt { color: var(--muted); font-size: .8rem; }
-  dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  dd { margin: 0; font-weight: 700; font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   figure { margin: 1.25rem 0 0; }
   svg { display: block; width: 100%; height: auto; color: var(--muted); }
-  svg text { fill: currentColor; font: 13px 'Noto Sans KR', system-ui, sans-serif; }
+  svg text { fill: currentColor; font: 13px 'IBM Plex Sans KR', system-ui, sans-serif; }
   figcaption { font-size: .85rem; }
   details { margin-top: 1rem; }
   summary { color: var(--ink); font-weight: 700; }
