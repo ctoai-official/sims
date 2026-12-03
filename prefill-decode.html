@@ -59,28 +59,36 @@
   .memory { background: var(--memory-wash); color: var(--memory-text); }
   .layers { display: grid; gap: .25rem; margin: .35rem 0; }
   .layer {
-    display: flex;
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr) 2rem;
     align-items: center;
-    justify-content: center;
-    gap: .25rem;
-    height: .75rem;
+    min-height: 1.1rem;
+    padding: 0 .4rem;
     border: 1px solid var(--line);
     border-radius: 10px;
     background: #fff;
+    color: var(--muted);
+    font-size: .7rem;
   }
-  .layer.active { background: var(--ink); border-color: var(--ink); }
+  .layer.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .layer-dots { display: flex; justify-content: center; gap: .25rem; }
   .layer i { width: .34rem; height: .34rem; border-radius: 2px; background: #fff; }
   .transfer { display: grid; justify-items: center; color: var(--muted); font-size: .75rem; font-weight: 700; }
   .arrow { color: var(--ink); font-size: 1.35rem; line-height: 1; }
   .arrow-narrow { display: none; }
   .moving .arrow { color: var(--accent-text); }
   .weights {
-    width: min(100%, 8rem);
+    display: grid;
+    grid-template-columns: repeat(16, minmax(0, 1fr));
+    grid-template-rows: repeat(4, minmax(0, 1fr));
+    gap: 2px;
     height: 2.2rem;
     margin: .35rem 0 .55rem;
-    background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 12.5%),
-                repeating-linear-gradient(#fff 0 2px, var(--memory) 2px 25%);
+    background: #fff;
   }
+  .weights span { background: var(--memory-wash); }
+  .weights .read { background: var(--memory); }
+  .memory > .note { margin-top: .35rem; }
   .bar-label { display: flex; justify-content: space-between; gap: .4rem; }
   progress { display: block; width: 100%; height: .55rem; margin-top: .25rem; border: 0; border-radius: 10px; overflow: hidden; appearance: none; }
   progress::-webkit-progress-bar { background: var(--surface); }
@@ -134,12 +142,16 @@
   </div>
   <div class="hardware">
     <section class="chip">
-      <h2>AI 칩</h2>
-      <div class="layers" aria-hidden="true">
-        <div class="layer"></div><div class="layer"></div><div class="layer"></div>
-        <div class="layer"></div><div class="layer"></div><div class="layer"></div>
+      <h2>AI 칩 · 트랜스포머 층을 차례로 계산</h2>
+      <div class="layers">
+        <div class="layer">층 1<span class="layer-dots" aria-hidden="true"></span></div>
+        <div class="layer">층 2<span class="layer-dots" aria-hidden="true"></span></div>
+        <div class="layer">층 3<span class="layer-dots" aria-hidden="true"></span></div>
+        <div class="layer">층 4<span class="layer-dots" aria-hidden="true"></span></div>
+        <div class="layer">층 5<span class="layer-dots" aria-hidden="true"></span></div>
+        <div class="layer">층 N<span class="layer-dots" aria-hidden="true"></span></div>
       </div>
-      <p class="note">실제로는 층이 수십 개</p>
+      <p class="note">실제 모델은 층이 수십 개(예: GPT-3는 96개)</p>
     </section>
     <div class="transfer">
       <span class="arrow arrow-wide" aria-hidden="true">←</span>
@@ -154,6 +166,7 @@
         <span id="percent" aria-hidden="true">0%</span>
       </div>
       <progress id="weights-read" max="100" value="0"></progress>
+      <p class="note">칸 하나 = 가중치 덩어리. 걸음마다 전부 읽습니다.</p>
     </section>
   </div>
   <div class="token-row" id="answer">
@@ -191,6 +204,9 @@
   const question = [...byId('question').children];
   const answer = [...byId('answer').children];
   const layers = [...document.querySelectorAll('.layer')];
+  const layerDots = document.querySelectorAll('.layer-dots');
+  const weightCells = Array.from({ length: 16 * 4 }, () => document.createElement('span'));
+  document.querySelector('.weights').append(...weightCells);
   const progress = byId('weights-read');
   const percent = byId('percent');
   const description = byId('description');
@@ -227,6 +243,8 @@
   function showProgress(value) {
     progress.value = value;
     percent.textContent = value + '%';
+    const cellsRead = Math.floor(value / 100 * weightCells.length);
+    weightCells.forEach((cell, index) => cell.classList.toggle('read', index < cellsRead));
   }
 
   function showLayer(index) {
@@ -272,8 +290,8 @@
     main.classList.add('moving');
     showAnswer(step - 1);
     showProgress(0);
-    for (const layer of layers) {
-      layer.replaceChildren(...Array.from({ length: inputCount }, () => document.createElement('i')));
+    for (const dots of layerDots) {
+      dots.replaceChildren(...Array.from({ length: inputCount }, () => document.createElement('i')));
     }
     showLayer(0);
     const started = performance.now();
