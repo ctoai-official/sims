@@ -1,0 +1,324 @@
+﻿<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>프리필과 디코드: 질문은 한꺼번에 읽고, 답은 한 토큰씩 쓴다</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #0F1115;
+    --blue: #2F4BE0;
+    --lime: #C8F25A;
+    --surface: #F4F5F7;
+    --line: #E3E6EB;
+    --muted: #5B6370;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #fff;
+    color: var(--ink);
+    font: 1rem/1.55 Pretendard, 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
+    word-break: keep-all;
+  }
+  main { max-width: 48rem; margin: auto; padding: clamp(1rem, 4vw, 1.75rem); }
+  h1, h2, p, dl, dd { margin: 0; }
+  h1 { font-size: clamp(1.55rem, 4.5vw, 2.25rem); line-height: 1.22; letter-spacing: -.04em; }
+  header p { margin: .55rem 0 1rem; color: var(--muted); }
+  h2 { font-size: .95rem; }
+  .token-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: .35rem; }
+  .token {
+    display: grid;
+    place-items: center;
+    min-height: 2.25rem;
+    padding: .15rem;
+    border: 1px solid var(--line);
+    border-radius: .45rem;
+    background: var(--surface);
+    font-size: .85rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .question { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .5rem; }
+  .note { color: var(--muted); font-size: .75rem; }
+  #answer .token { border-color: var(--blue); background: #fff; color: var(--blue); }
+  #answer .token:empty { border: 1px dashed var(--muted); background: var(--surface); }
+  .token.input, #answer .token.input { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .moving .token.input { box-shadow: 0 0 .55rem #2F4BE066; }
+  .hardware {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: .55rem;
+    margin: .65rem 0;
+  }
+  .chip, .memory { border: 1px solid var(--line); border-radius: .75rem; padding: .65rem .85rem; }
+  .chip { background: var(--surface); }
+  .layers { display: grid; gap: .25rem; margin: .35rem 0; }
+  .layer {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .25rem;
+    height: .75rem;
+    border: 1px solid #2F4BE04D;
+    border-radius: .2rem;
+    background: #fff;
+  }
+  .layer.active { background: var(--blue); border-color: var(--blue); }
+  .layer i { width: .34rem; height: .34rem; border-radius: .1rem; background: #fff; }
+  .transfer { display: grid; justify-items: center; color: var(--muted); font-size: .75rem; font-weight: 700; }
+  .arrow { color: var(--ink); font-size: 1.35rem; line-height: 1; }
+  .arrow-narrow { display: none; }
+  .moving .arrow { color: var(--blue); }
+  .weights {
+    width: min(100%, 8rem);
+    height: 2.2rem;
+    margin: .35rem 0 .55rem;
+    background: repeating-linear-gradient(90deg, #fff 0 2px, transparent 2px 12.5%),
+                repeating-linear-gradient(#fff 0 2px, var(--lime) 2px 25%);
+  }
+  .bar-label { display: flex; justify-content: space-between; gap: .4rem; }
+  progress { display: block; width: 100%; height: .55rem; margin-top: .25rem; border: 0; border-radius: 1rem; overflow: hidden; appearance: none; }
+  progress::-webkit-progress-bar { background: var(--surface); }
+  progress::-webkit-progress-value { background: var(--lime); }
+  progress::-moz-progress-bar { background: var(--lime); }
+  .slider-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 1.25rem; align-items: center; gap: .75rem; margin: .85rem 0 .35rem; }
+  .slider-row label { font-weight: 650; }
+  .slider-row span { text-align: right; font-variant-numeric: tabular-nums; }
+  input, button { font: inherit; color: inherit; }
+  input[type=range] { width: 100%; margin: 0; accent-color: var(--blue); }
+  .buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
+  button { background: #fff; border: 1px solid var(--line); border-radius: .45rem; padding: .3rem .5rem; cursor: pointer; }
+  #play { min-width: 6rem; }
+  button:hover { border-color: var(--blue); background: var(--surface); }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+  .explanation { display: grid; margin: .75rem 0; padding: .65rem .75rem; border-radius: .65rem; background: var(--surface); font-size: .9rem; }
+  .explanation p { grid-area: 1 / 1; }
+  .explanation .measure { visibility: hidden; }
+  dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  dl div { display: flex; flex-direction: column; justify-content: space-between; gap: .25rem; padding: .55rem; border: 1px solid var(--line); border-radius: .55rem; }
+  dt { font-size: .78rem; color: var(--muted); }
+  dd { font-size: 1.25rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  dl .decode { border-color: var(--blue); }
+  .decode dd { color: var(--blue); }
+  .closing { margin: .85rem 0; font-size: .9rem; }
+  footer { display: flex; justify-content: space-between; gap: .25rem .8rem; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: .55rem; }
+  footer span:last-child { margin-left: auto; }
+  @media (max-width: 520px) {
+    .hardware { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+    .transfer { display: flex; justify-content: center; align-items: center; gap: .35rem; }
+    .arrow-wide { display: none; }
+    .arrow-narrow { display: inline; }
+    .question { grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+    .question .note { text-align: right; }
+    .token-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>프리필과 디코드: 질문은 한꺼번에 읽고, 답은 한 토큰씩 쓴다</h1>
+    <p>슬라이더를 움직이거나 ▶를 눌러 보세요.</p>
+  </header>
+  <div class="question">
+    <div class="token-row" id="question">
+      <span class="token">내일</span><span class="token">서울</span><span class="token">날씨</span><span class="token">에</span>
+      <span class="token">맞는</span><span class="token">옷</span><span class="token">추천</span><span class="token">해 줘</span>
+    </div>
+    <small class="note">토큰 분할은 예시</small>
+  </div>
+  <div class="hardware">
+    <section class="chip">
+      <h2>AI 칩</h2>
+      <div class="layers" aria-hidden="true">
+        <div class="layer"></div><div class="layer"></div><div class="layer"></div>
+        <div class="layer"></div><div class="layer"></div><div class="layer"></div>
+      </div>
+      <p class="note">실제로는 층이 수십 개</p>
+    </section>
+    <div class="transfer">
+      <span class="arrow arrow-wide" aria-hidden="true">←</span>
+      <span class="arrow arrow-narrow" aria-hidden="true">↑</span>
+      <span>가중치 읽기</span>
+    </div>
+    <section class="memory">
+      <h2>HBM (가중치)</h2>
+      <div class="weights" aria-hidden="true"></div>
+      <div class="bar-label note">
+        <label for="weights-read">이번 걸음에 읽은 가중치</label>
+        <span id="percent" aria-hidden="true">0%</span>
+      </div>
+      <progress id="weights-read" max="100" value="0"></progress>
+    </section>
+  </div>
+  <div class="token-row" id="answer">
+    <span class="token"></span><span class="token"></span><span class="token"></span><span class="token"></span>
+    <span class="token"></span><span class="token"></span><span class="token"></span><span class="token"></span>
+  </div>
+  <div class="slider-row">
+    <label for="step">걸음</label>
+    <input id="step" type="range" min="0" max="8" step="1" value="0">
+    <span id="step-number" aria-hidden="true">0</span>
+  </div>
+  <div class="buttons">
+    <button id="play" type="button">▶ 재생</button>
+    <button id="reset" type="button">↺ 처음으로</button>
+  </div>
+  <div class="explanation">
+    <p id="description" aria-live="polite" aria-atomic="true">엔터를 누르기 전입니다.</p>
+  </div>
+  <dl>
+    <div><dt>가중치 전체를 읽은 횟수</dt><dd id="reads">0번</dd></div>
+    <div><dt>이번 걸음에 넣은 토큰</dt><dd id="inputs">0개</dd></div>
+    <div id="efficiency"><dt>가중치 한 번 읽어 처리한 토큰</dt><dd id="per-read">0개</dd></div>
+  </dl>
+  <p class="closing">디코드는 토큰 하나를 위해 가중치 전체를 매번 읽습니다. 그래서 답을 쓰는 동안에는 계산보다 메모리에서 숫자를 가져오는 일이 발목을 잡습니다. 실제 서버는 여러 사람의 요청을 묶어 이 부담을 나눕니다(2편).</p>
+  <footer class="note">
+    <span>개념 체험이며, 실제 속도와 크기 비율과는 다릅니다.</span>
+    <span>한 층 아래 · ctoai.tistory.com</span>
+  </footer>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const main = document.querySelector('main');
+  const slider = byId('step');
+  const play = byId('play');
+  const question = [...byId('question').children];
+  const answer = [...byId('answer').children];
+  const layers = [...document.querySelectorAll('.layer')];
+  const progress = byId('weights-read');
+  const percent = byId('percent');
+  const description = byId('description');
+  const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const tokens = ['맑고', '쌀쌀', '하니', '가벼운', '코트', '를', '추천', '해요'];
+  const descriptions = [
+    '엔터를 누르기 전입니다.',
+    "1걸음 · 프리필 — 질문 토큰 8개가 한꺼번에 층을 통과하고, 답의 첫 토큰 '맑고'가 나왔습니다."
+  ];
+  // 받침이 있으면 '을', 없으면 '를'
+  const objectParticle = word => {
+    const code = word.charCodeAt(word.length - 1) - 0xAC00;
+    return code >= 0 && code <= 11171 && code % 28 !== 0 ? '을' : '를';
+  };
+  for (let index = 1; index < tokens.length; index++) {
+    descriptions.push(`${index + 1}걸음 · 디코드 — 방금 나온 '${tokens[index - 1]}' 하나만 다시 넣어 다음 토큰 '${tokens[index]}'${objectParticle(tokens[index])} 만들었습니다.`);
+  }
+
+  // Reserve space for all descriptions to keep the iframe height steady.
+  for (const message of descriptions.slice(1)) {
+    const measure = document.createElement('p');
+    measure.className = 'measure';
+    measure.setAttribute('aria-hidden', 'true');
+    measure.textContent = message;
+    description.after(measure);
+  }
+
+  const stepDuration = 1200;
+  const motionDuration = 840;
+  let step = 0;
+  let playTimer = null;
+  let frame = null;
+
+  function showProgress(value) {
+    progress.value = value;
+    percent.textContent = value + '%';
+  }
+
+  function showLayer(index) {
+    layers.forEach((layer, position) => layer.classList.toggle('active', position === index));
+  }
+
+  function showAnswer(count) {
+    answer.forEach((slot, index) => {
+      slot.textContent = index < count ? tokens[index] : '';
+    });
+  }
+
+  function finishStep() {
+    cancelAnimationFrame(frame);
+    frame = null;
+    showLayer(-1);
+    main.classList.remove('moving');
+    showProgress(step === 0 ? 0 : 100);
+    showAnswer(step);
+    description.textContent = descriptions[step];
+  }
+
+  function goToStep(next) {
+    if (next === step) return;
+    cancelAnimationFrame(frame);
+    const animate = next > step && !reducedMotion.matches;
+    step = next;
+    const inputCount = step === 0 ? 0 : step === 1 ? question.length : 1;
+    slider.value = step;
+    byId('step-number').textContent = step;
+    byId('reads').textContent = step + '번';
+    byId('inputs').textContent = inputCount + '개';
+    byId('per-read').textContent = inputCount + '개';
+    byId('efficiency').classList.toggle('decode', step > 1);
+    for (const token of question) token.classList.toggle('input', step === 1);
+    answer.forEach((slot, index) => slot.classList.toggle('input', index === step - 2));
+
+    if (!animate) {
+      finishStep();
+      return;
+    }
+
+    main.classList.add('moving');
+    showAnswer(step - 1);
+    showProgress(0);
+    for (const layer of layers) {
+      layer.replaceChildren(...Array.from({ length: inputCount }, () => document.createElement('i')));
+    }
+    showLayer(0);
+    const started = performance.now();
+    function advance(now) {
+      const fraction = Math.max(0, (now - started) / motionDuration);
+      if (fraction >= 1) {
+        finishStep();
+        return;
+      }
+      showProgress(Math.floor(fraction * 100));
+      showLayer(Math.floor(fraction * layers.length));
+      frame = requestAnimationFrame(advance);
+    }
+    frame = requestAnimationFrame(advance);
+  }
+
+  function stopPlaying() {
+    clearTimeout(playTimer);
+    playTimer = null;
+    play.textContent = '▶ 재생';
+  }
+
+  function playStep() {
+    goToStep(step + 1);
+    playTimer = setTimeout(step === tokens.length ? stopPlaying : playStep, stepDuration);
+  }
+
+  slider.addEventListener('input', () => {
+    stopPlaying();
+    goToStep(slider.valueAsNumber);
+  });
+  play.addEventListener('click', () => {
+    if (playTimer !== null) {
+      stopPlaying();
+      return;
+    }
+    if (step === tokens.length) goToStep(0);
+    play.textContent = '❚❚ 멈춤';
+    playStep();
+  });
+  byId('reset').addEventListener('click', () => {
+    stopPlaying();
+    goToStep(0);
+  });
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches && frame !== null) finishStep();
+  });
+</script>
+</body>
+</html>

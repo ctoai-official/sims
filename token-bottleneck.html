@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>토큰 하나를 만드는 데 무엇이 발목을 잡나 — 연산 vs 메모리</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f5f1; --panel: #fff; --ink: #172621; --muted: #4d6259;
+    --line: #ccd8d1; --mem: #007568; --comp: #9a4815; --wash: #e4f4ed;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111b18; --panel: #1a2823; --ink: #edf8f1; --muted: #b3c8bd;
+      --line: #455c51; --mem: #60d9c3; --comp: #ffac79; --wash: #233d33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+  main { max-width: 72rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+  h1, h2, p { margin: 0; }
+  h1 { max-width: 24ch; font-size: clamp(1.8rem, 5vw, 3.2rem); line-height: 1.18; letter-spacing: -.055em; }
+  h2 { font-size: 1.15rem; }
+  header p, .guide, .note, figcaption, details { color: var(--muted); }
+  header p { max-width: 69ch; margin-block: .9rem 1.4rem; }
+  .layout { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 1rem; padding: clamp(.9rem, 3vw, 1.5rem); }
+  .guide { margin: .5rem 0 1rem; font-size: .9rem; }
+  .input-row { display: grid; grid-template-columns: minmax(0, 1fr) 5rem; align-items: center; gap: .25rem .75rem; margin: .85rem 0; }
+  .input-row label { grid-column: 1 / -1; font-weight: 650; }
+  input, button { font: inherit; color: inherit; }
+  input[type=range] { width: 100%; margin: 0; accent-color: var(--mem); }
+  input[type=number], button { background: var(--panel); border: 1px solid var(--line); border-radius: .45rem; padding: .3rem .5rem; }
+  input[type=number] { width: 100%; }
+  button, summary { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--mem); outline-offset: 3px; }
+  button:hover, button[aria-pressed=true] { border-color: var(--mem); background: var(--wash); }
+  fieldset { border: 0; padding: 0; margin: 0 0 .9rem; min-width: 0; }
+  legend { padding: 0; font-weight: 650; }
+  .buttons { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .35rem; }
+  .presets { border-top: 1px solid var(--line); padding-top: .85rem; }
+  .presets button { font-size: .82rem; text-align: left; }
+  .result { background: var(--wash); border-radius: .7rem; padding: .75rem 1rem; }
+  #bottleneck { display: block; font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 800; line-height: 1.25; }
+  .note { font-size: .85rem; }
+  .bar-row { margin-top: .65rem; }
+  .bar-label { display: flex; justify-content: space-between; gap: .5rem; }
+  .track { height: .55rem; border-radius: 1rem; background: var(--bg); overflow: hidden; }
+  .fill { display: block; height: 100%; background: var(--mem); }
+  .compute .fill { background: var(--comp); }
+  dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin: 1rem 0; }
+  dl div { border-top: 1px solid var(--line); padding-top: .4rem; }
+  dt { color: var(--muted); font-size: .8rem; }
+  dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  figure { margin: 1.25rem 0 0; }
+  svg { display: block; width: 100%; height: auto; color: var(--muted); }
+  svg text { fill: currentColor; font: 13px system-ui, sans-serif; }
+  figcaption { font-size: .85rem; }
+  details { margin-top: 1rem; }
+  summary { color: var(--ink); font-weight: 700; }
+  details ul { margin: .5rem 0 0; padding-inline-start: 1.35rem; }
+  @media (max-width: 760px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+</style>
+<main>
+  <header>
+    <h1>토큰 하나를 만드는 데 무엇이 발목을 잡나 — 연산 vs 메모리</h1>
+    <p>LLM이 다음 토큰을 생성할 때는 매 단계마다 모델 가중치를 읽습니다. 한 번에 처리하는 사용자가 적으면 연산을 끝내는 데 걸리는 시간보다 가중치를 읽는 시간이 더 긴 경우가 많습니다. HBM(고대역폭 메모리)은 초당 더 많은 가중치를 전달해 이 시간을 줄입니다.</p>
+  </header>
+  <div class="layout">
+    <section class="panel" aria-labelledby="controls-title">
+      <h2 id="controls-title">모델과 칩 설정</h2>
+      <p class="guide">배치 1과 256을 비교해 보세요. 같은 가중치로 한 단계에서 더 많은 사용자의 다음 토큰을 계산합니다.<br>FP16과 INT4를 바꿔 가중치를 읽는 시간이 얼마나 달라지는지 보세요.</p>
+      <div class="input-row">
+        <label id="n-label" for="n">모델 파라미터 (십억 개)</label>
+        <input id="n-slider" type="range" aria-labelledby="n-label">
+        <input id="n" type="number" min="1" max="2000" step="1" value="70">
+      </div>
+      <fieldset>
+        <legend>가중치 정밀도</legend>
+        <div class="buttons" id="precision">
+          <button type="button" data-bytes="2" aria-pressed="true">FP16</button>
+          <button type="button" data-bytes="1" aria-pressed="false">FP8</button>
+          <button type="button" data-bytes="0.5" aria-pressed="false">INT4</button>
+        </div>
+      </fieldset>
+      <div class="input-row">
+        <label id="batch-label" for="batch">배치 크기 (동시 사용자)</label>
+        <input id="batch-slider" type="range" aria-labelledby="batch-label">
+        <input id="batch" type="number" min="1" max="512" step="1" value="1">
+      </div>
+      <div class="input-row">
+        <label id="bw-label" for="bw">메모리 대역폭 (TB/s)</label>
+        <input id="bw-slider" type="range" aria-labelledby="bw-label">
+        <input id="bw" type="number" min="0.1" max="20" step="0.1" value="3">
+      </div>
+      <div class="input-row">
+        <label id="power-label" for="power">연산 성능 (TFLOPS)</label>
+        <input id="power-slider" type="range" aria-labelledby="power-label">
+        <input id="power" type="number" min="10" max="5000" step="1" value="1000">
+      </div>
+      <div class="presets">
+        <p class="note" id="presets-label">칩 프리셋 (비교를 위한 대략적인 예시값)</p>
+        <div class="buttons" role="group" aria-labelledby="presets-label" id="presets">
+          <button type="button" data-bw="3" data-power="1000">가상 칩 A: 3 TB/s, 1000 TFLOPS</button>
+          <button type="button" data-bw="8" data-power="2500">가상 칩 B: 8 TB/s, 2500 TFLOPS</button>
+          <button type="button" data-bw="1" data-power="100">구형 칩: 1 TB/s, 100 TFLOPS</button>
+        </div>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="result-title">
+      <div class="result" role="status">
+        <h2 class="note" id="result-title">다음 토큰을 생성할 때</h2>
+        <strong id="bottleneck"></strong>
+        <p class="note" id="step-time"></p>
+      </div>
+      <div class="bar-row">
+        <div class="bar-label"><span>메모리 읽기</span><output id="mem-time"></output></div>
+        <div class="track" aria-hidden="true"><span class="fill" id="mem-bar"></span></div>
+      </div>
+      <div class="bar-row compute">
+        <div class="bar-label"><span>연산</span><output id="comp-time"></output></div>
+        <div class="track" aria-hidden="true"><span class="fill" id="comp-bar"></span></div>
+      </div>
+      <dl>
+        <div><dt>사용자당 생성 속도</dt><dd id="per-user"></dd></div>
+        <div><dt>전체 생성 속도</dt><dd id="total"></dd></div>
+        <div><dt>연산 집약도</dt><dd id="intensity"></dd></div>
+        <div><dt>칩의 병목 전환점</dt><dd id="balance"></dd></div>
+        <div><dt>단계당 가중치 읽기</dt><dd id="weight"></dd></div>
+      </dl>
+      <figure>
+        <h2>루프라인 · 도달 가능한 연산 성능</h2>
+        <svg id="roofline" viewBox="0 0 500 275" role="img" aria-labelledby="chart-title chart-desc">
+          <title id="chart-title">연산 집약도에 따른 최대 연산 성능</title>
+          <desc id="chart-desc"></desc>
+          <g id="grid"></g>
+          <path id="roof" fill="none" stroke="var(--mem)" stroke-width="3" stroke-linejoin="round"/>
+          <rect id="ridge" width="10" height="10" fill="var(--comp)"/>
+          <circle id="operating" r="6" fill="var(--ink)" stroke="var(--panel)" stroke-width="2"/>
+          <text x="12" y="16">TFLOPS</text>
+          <text x="274" y="269" text-anchor="middle">연산 집약도 (FLOP/byte)</text>
+        </svg>
+        <figcaption>● 현재 설정 · ■ 병목 전환점. 기울어진 구간에서는 메모리 대역폭이, 평평한 구간에서는 연산 성능이 한계를 정합니다. 두 축은 로그 눈금입니다. <span id="ridge-note"></span></figcaption>
+      </figure>
+    </section>
+  </div>
+  <details class="panel">
+    <summary>단순화한 점</summary>
+    <ul>
+      <li>KV 캐시, 어텐션 비용과 활성화값 이동은 무시합니다.</li>
+      <li>메모리와 연산이 각각 100% 효율로 동작하고, 두 작업이 완전히 겹친다고 가정합니다.</li>
+      <li>밀집 모델을 가정합니다. 일부 전문가만 사용하는 MoE 모델은 계산이 달라집니다.</li>
+      <li>여러 칩 사이의 통신 비용은 무시합니다.</li>
+      <li>실제 생성 속도는 이론값보다 낮습니다.</li>
+    </ul>
+  </details>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const values = {};
+  const setters = {};
+  let bytes = 2;
+  const format = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 3 });
+  const unit = (value, suffix) => format.format(value) + ' ' + suffix;
+  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+  function timeLabel(seconds) {
+    const ms = seconds * 1000;
+    return ms < 0.001 ? ms.toPrecision(3) + ' ms' : unit(ms, 'ms');
+  }
+
+  function bindInput(id, logarithmic) {
+    const number = byId(id);
+    const slider = byId(id + '-slider');
+    const min = Number(number.min);
+    const max = Number(number.max);
+    slider.min = logarithmic ? 0 : min;
+    slider.max = logarithmic ? 1000 : max;
+    slider.step = logarithmic ? 1 : number.step;
+    const span = Math.log(max / min);
+    function set(value, updateNumber = true) {
+      values[id] = clamp(value, min, max);
+      slider.value = logarithmic ? Math.round(1000 * Math.log(values[id] / min) / span) : values[id];
+      slider.setAttribute('aria-valuetext', format.format(values[id]));
+      if (updateNumber) number.value = values[id];
+    }
+    setters[id] = set;
+    set(number.valueAsNumber);
+    slider.addEventListener('input', () => {
+      const position = slider.valueAsNumber;
+      set(logarithmic ? Math.round(min * Math.exp(span * position / 1000)) : position);
+      render();
+    });
+    number.addEventListener('input', () => {
+      if (number.validity.valid && Number.isFinite(number.valueAsNumber)) {
+        set(number.valueAsNumber, false);
+        render();
+      }
+    });
+    number.addEventListener('change', () => {
+      const step = Number(number.step);
+      const entered = number.valueAsNumber;
+      set(Number.isFinite(entered) ? Number((Math.round(entered / step) * step).toFixed(1)) : values[id]);
+      render();
+    });
+  }
+
+  const chart = { left: 66, right: 482, top: 27, bottom: 226, xMin: 0.1, xMax: 10000 };
+  const x = value => chart.left + (Math.log10(value) + 1) / 5 * (chart.right - chart.left);
+  const y = value => chart.bottom - (Math.log10(value) + 2) / 6 * (chart.bottom - chart.top);
+  function drawGrid() {
+    const grid = byId('grid');
+    function add(tag, attributes, label = '') {
+      const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+      element.textContent = label;
+      grid.append(element);
+    }
+    for (const value of [0.1, 1, 10, 100, 1000, 10000]) {
+      const position = x(value);
+      add('line', { x1: position, x2: position, y1: chart.top, y2: chart.bottom, stroke: 'var(--line)' });
+      add('text', { x: position, y: 246, 'text-anchor': value === chart.xMax ? 'end' : 'middle' }, format.format(value));
+    }
+    for (const value of [0.01, 0.1, 1, 10, 100, 1000, 10000]) {
+      const position = y(value);
+      add('line', { x1: chart.left, x2: chart.right, y1: position, y2: position, stroke: 'var(--line)' });
+      add('text', { x: 58, y: position + 4, 'text-anchor': 'end' }, format.format(value));
+    }
+  }
+
+  function drawRoof(bw, power, intensity, balance) {
+    const attainable = value => Math.min(power, bw * value);
+    const ridgeX = clamp(balance, chart.xMin, chart.xMax);
+    const coordinates = [chart.xMin, ridgeX, chart.xMax].map(value => x(value) + ',' + y(attainable(value)));
+    byId('roof').setAttribute('d', 'M ' + coordinates.join(' L '));
+    const ridge = byId('ridge');
+    ridge.style.display = balance > chart.xMax ? 'none' : '';
+    ridge.setAttribute('x', x(ridgeX) - 5);
+    ridge.setAttribute('y', y(attainable(ridgeX)) - 5);
+    byId('operating').setAttribute('cx', x(intensity));
+    byId('operating').setAttribute('cy', y(attainable(intensity)));
+    byId('ridge-note').textContent = balance > chart.xMax ? '현재 병목 전환점은 그래프 오른쪽 범위 밖에 있습니다.' : '';
+    byId('chart-desc').textContent = '현재 연산 집약도 ' + unit(intensity, 'FLOP/byte')
+      + ', 도달 가능 성능 ' + unit(attainable(intensity), 'TFLOPS')
+      + ', 병목 전환점 ' + unit(balance, 'FLOP/byte') + '.';
+  }
+
+  function render() {
+    const N = values.n * 1e9;
+    const B = values.batch;
+    const BW = values.bw * 1e12;
+    const P = values.power * 1e12;
+    // Sanity check: 70B, FP16, B=1, 3 TB/s, 1000 TFLOPS -> 140 GB,
+    // t_mem=46.7 ms, t_comp=0.14 ms, ~21.4 tokens/s per user, memory-bound.
+    const M = N * bytes;
+    const F = 2 * N * B;
+    const tMem = M / BW;
+    const tComp = F / P;
+    const t = Math.max(tMem, tComp);
+    const intensity = F / M;
+    const balance = P / BW;
+    byId('bottleneck').textContent = tMem >= tComp ? '메모리가 발목' : '연산이 발목';
+    byId('step-time').textContent = '단계당 ' + timeLabel(t)
+      + (intensity === balance ? ' · 메모리 읽기와 연산 시간이 같음' : '');
+    byId('mem-time').textContent = timeLabel(tMem);
+    byId('comp-time').textContent = timeLabel(tComp);
+    byId('mem-bar').style.width = 100 * tMem / t + '%';
+    byId('comp-bar').style.width = 100 * tComp / t + '%';
+    byId('per-user').textContent = unit(1 / t, 'tokens/s');
+    byId('total').textContent = unit(B / t, 'tokens/s');
+    byId('intensity').textContent = unit(intensity, 'FLOP/byte');
+    byId('balance').textContent = unit(balance, 'FLOP/byte');
+    byId('weight').textContent = unit(M / 1e9, 'GB');
+    drawRoof(values.bw, values.power, intensity, balance);
+  }
+
+  for (const id of ['n', 'batch', 'bw', 'power']) bindInput(id, id !== 'bw');
+  const precisionButtons = byId('precision').querySelectorAll('button');
+  for (const button of precisionButtons) {
+    button.addEventListener('click', () => {
+      bytes = Number(button.dataset.bytes);
+      for (const option of precisionButtons) option.setAttribute('aria-pressed', option === button);
+      render();
+    });
+  }
+  for (const button of byId('presets').querySelectorAll('button')) {
+    button.addEventListener('click', () => {
+      setters.bw(Number(button.dataset.bw));
+      setters.power(Number(button.dataset.power));
+      render();
+    });
+  }
+  drawGrid();
+  render();
+</script>
+</html>
