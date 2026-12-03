@@ -292,4 +292,37 @@
   drawGrid();
   render();
 </script>
+<script>
+(() => {
+  if (window.parent === window) return;
+
+  const body = document.body;
+  for (const element of [document.documentElement, body]) {
+    element.style.height = 'auto';
+    element.style.minHeight = '0';
+  }
+
+  let pending = false;
+  let lastHeight;
+  function scheduleHeight() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => {
+      pending = false;
+      const style = getComputedStyle(body);
+      // The border box already includes padding.
+      const height = Math.ceil(body.getBoundingClientRect().height
+        + parseFloat(style.marginTop) + parseFloat(style.marginBottom));
+      if (height === lastHeight) return;
+      lastHeight = height;
+      window.parent.postMessage({type: 'ctoai-sim-height', height}, '*');
+    });
+  }
+
+  window.addEventListener('load', scheduleHeight);
+  window.addEventListener('resize', scheduleHeight);
+  new ResizeObserver(scheduleHeight).observe(body, {box: 'border-box'});
+})();
+</script>
+</body>
 </html>
